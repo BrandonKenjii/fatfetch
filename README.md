@@ -1,6 +1,8 @@
 # Fatfetch
 
-A fork of [Fastfetch](https://github.com/fastfetch-cli/fastfetch) that displays [`chunky.png`](chunky.png) instead of the OS logo when you run `fatfetch` — keeping everything else the same.
+FastFetch, but with my fat friend (Chubkey). FatFetch.
+
+A fork of [Fastfetch](https://github.com/fastfetch-cli/fastfetch) that displays [`chunky.png`](chunky.png) instead of the OS logo when you run `fatfetch`.
 
 ![Fatfetch screenshot](screenshots/fatfetch.jpg)
 
