@@ -11,6 +11,7 @@
 #include "logo/spin/spin.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -567,6 +568,173 @@ static bool logoPrintImageIfExists(FFLogoType logo, bool printError) {
     ffLogoApplyColors(logoGetBuiltinDetected(FF_LOGO_SIZE_NORMAL), false);
     return true;
 }
+
+static bool logoIsExplicitImageType(FFLogoType type) {
+    switch (type) {
+        case FF_LOGO_TYPE_IMAGE_SIXEL:
+        case FF_LOGO_TYPE_IMAGE_KITTY:
+        case FF_LOGO_TYPE_IMAGE_KITTY_DIRECT:
+        case FF_LOGO_TYPE_IMAGE_KITTY_ICAT:
+        case FF_LOGO_TYPE_IMAGE_ITERM:
+        case FF_LOGO_TYPE_IMAGE_CHAFA:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool writeFatfetchLogoExact(const char* path) {
+    #ifndef _WIN32
+    struct stat st;
+    if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && (size_t) st.st_size == ffFatfetchLogoSize) {
+        return true;
+    }
+    FF_STRBUF_AUTO_DESTROY tmpPath = ffStrbufCreateF("%s.%u.tmp", path, (unsigned) getpid());
+    if (!ffWriteFileData(tmpPath.chars, ffFatfetchLogoSize, ffFatfetchLogoData)) {
+        return false;
+    }
+    if (stat(tmpPath.chars, &st) != 0 || (size_t) st.st_size != ffFatfetchLogoSize) {
+        unlink(tmpPath.chars);
+        return false;
+    }
+    if (rename(tmpPath.chars, path) != 0) {
+        unlink(tmpPath.chars);
+        return false;
+    }
+    return true;
+    #else
+    if (ffPathExists(path, FF_PATHTYPE_FILE)) {
+        return true;
+    }
+    return ffWriteFileData(path, ffFatfetchLogoSize, ffFatfetchLogoData);
+    #endif
+}
+
+static bool ensureFatfetchLogoFile(FFstrbuf* outPath) {
+    if (instance.state.platform.cacheDir.length > 0) {
+        ffStrbufSet(outPath, &instance.state.platform.cacheDir);
+        ffStrbufAppendF(outPath, "fatfetch/logo-%s.png", ffFatfetchLogoHash);
+        if (writeFatfetchLogoExact(outPath->chars)) {
+            return true;
+        }
+    }
+
+    #ifndef _WIN32
+    ffStrbufSetF(outPath, "/tmp/fatfetch-logo-%s.png", ffFatfetchLogoHash);
+    if (writeFatfetchLogoExact(outPath->chars)) {
+        return true;
+    }
+    #endif
+
+    ffStrbufClear(outPath);
+    return false;
+}
+
+static bool logoPrintFatfetchImage(FFLogoType requestedType, bool isSmall) {
+    FF_STRBUF_AUTO_DESTROY fatfetchPath = ffStrbufCreate();
+    if (!ensureFatfetchLogoFile(&fatfetchPath)) {
+        return false;
+    }
+
+    FFOptionsLogo* options = &instance.config.logo;
+    FF_STRBUF_AUTO_DESTROY origSource = ffStrbufCreateMove(&options->source);
+    uint32_t origWidth = options->width;
+    uint32_t origHeight = options->height;
+    uint32_t origPaddingTop = options->paddingTop;
+    bool origPreserveAspect = options->preserveAspectRatio;
+
+    ffStrbufSet(&options->source, &fatfetchPath);
+
+    // Match the module block height (clamped to a sensible range) when neither width nor height is set,
+    // and clear inherited config top padding meant for smaller ASCII OS logos so the image aligns cleanly with the text.
+    uint32_t defaultHeight = isSmall ? 10 : 18;
+    if (options->expectedLines > 0) {
+        uint32_t maxHeight = isSmall ? 14 : 18;
+        defaultHeight = options->expectedLines;
+        if (defaultHeight > maxHeight) {
+            defaultHeight = maxHeight;
+        }
+        if (defaultHeight < 6) {
+            defaultHeight = 6;
+        }
+    }
+    const bool autoSized = (options->width == 0 && options->height == 0);
+    if (autoSized) {
+        options->height = defaultHeight;
+        if (!options->paddingTopExplicit) {
+            options->paddingTop = 0;
+        }
+    }
+
+    bool printed = false;
+    if (logoIsExplicitImageType(requestedType)) {
+        if (autoSized && (requestedType == FF_LOGO_TYPE_IMAGE_ITERM ||
+                          requestedType == FF_LOGO_TYPE_IMAGE_KITTY_DIRECT ||
+                          requestedType == FF_LOGO_TYPE_IMAGE_KITTY_ICAT)) {
+            options->width = (uint32_t) ((double) defaultHeight * 2.0 * 511.0 / 834.0 + 0.5);
+            options->preserveAspectRatio = true;
+        }
+        printed = logoPrintImageIfExists(requestedType, instance.config.display.showErrors);
+    } else {
+    #if !FF_MODULE_DISABLE_TERMINAL
+        const FFTerminalResult* terminal = ffDetectTerminal();
+
+        bool supportsIterm2 = ffStrbufEqualS(&terminal->prettyName, "iTerm");
+        if (supportsIterm2) {
+            if (autoSized) {
+                options->width = (uint32_t) ((double) defaultHeight * 2.0 * 511.0 / 834.0 + 0.5);
+                options->preserveAspectRatio = true;
+            }
+            printed = logoPrintImageIfExists(FF_LOGO_TYPE_IMAGE_ITERM, false);
+            if (!printed) {
+                options->width = origWidth;
+                options->preserveAspectRatio = origPreserveAspect;
+            }
+        }
+
+        if (!printed) {
+            const char* term = getenv("TERM");
+            bool inMux = term && (ffStrStartsWith(term, "screen") || ffStrStartsWith(term, "tmux"));
+
+            // Terminal emulators that support kitty graphics protocol.
+            bool supportsKitty = !inMux && (
+                ffStrbufIgnCaseEqualS(&terminal->processName, "kitty") ||
+                ffStrbufIgnCaseEqualS(&terminal->processName, "konsole") ||
+                ffStrbufIgnCaseEqualS(&terminal->processName, "wezterm") ||
+                ffStrbufIgnCaseEqualS(&terminal->processName, "wayst") ||
+                ffStrbufIgnCaseEqualS(&terminal->processName, "ghostty") ||
+        #ifdef __APPLE__
+                ffStrbufIgnCaseEqualS(&terminal->processName, "WarpTerminal") ||
+        #else
+                ffStrbufIgnCaseEqualS(&terminal->processName, "warp") ||
+        #endif
+                (term && ffStrEqualsIgnCase(term, "xterm-kitty")) ||
+                false);
+
+            printed = logoPrintImageIfExists(supportsKitty ? FF_LOGO_TYPE_IMAGE_KITTY : FF_LOGO_TYPE_IMAGE_CHAFA, false);
+        }
+    #else
+        printed = logoPrintImageIfExists(FF_LOGO_TYPE_IMAGE_CHAFA, false);
+    #endif
+
+        if (!printed) {
+            options->width = origWidth;
+            options->height = origHeight;
+            if (ffLogoPrintImageFallback(defaultHeight)) {
+                ffLogoApplyColors(logoGetBuiltinDetected(FF_LOGO_SIZE_NORMAL), false);
+                printed = true;
+            }
+        }
+    }
+
+    ffStrbufDestroy(&options->source);
+    ffStrbufInitMove(&options->source, &origSource);
+    options->width = origWidth;
+    options->height = origHeight;
+    options->paddingTop = origPaddingTop;
+    options->preserveAspectRatio = origPreserveAspect;
+    return printed;
+}
 #endif
 
 static bool logoTryKnownType(void) {
@@ -660,11 +828,40 @@ void ffLogoPrint(void) {
         return;
     }
 
-    // If the source is not set, we can directly print the detected logo.
+    // If the source is not set, display the fatfetch repo image instead of the detected OS logo.
     if (options->source.length == 0) {
+#if FF_HAVE_IMAGE_LOGO
+        if (!options->sourceExplicit || options->type == FF_LOGO_TYPE_SMALL || logoIsExplicitImageType(options->type)) {
+            if (logoPrintFatfetchImage(options->type, options->type == FF_LOGO_TYPE_SMALL)) {
+                return;
+            }
+        }
+#endif
         ffLogoPrintDetected(options->type == FF_LOGO_TYPE_SMALL ? FF_LOGO_SIZE_SMALL : FF_LOGO_SIZE_NORMAL);
         return;
     }
+
+#if FF_HAVE_IMAGE_LOGO
+    // If a config file (not an explicit CLI flag) selects a built-in OS logo (e.g. "arch_small"),
+    // display the fatfetch repo image instead while keeping everything else the same.
+    if (!options->sourceExplicit &&
+        (options->type == FF_LOGO_TYPE_AUTO ||
+         options->type == FF_LOGO_TYPE_BUILTIN ||
+         options->type == FF_LOGO_TYPE_SMALL ||
+         logoIsExplicitImageType(options->type))) {
+        if (ffStrbufIgnCaseEqualS(&options->source, "none")) {
+            logoPrintNone();
+            return;
+        }
+        const FFlogo* builtin = ffLogoGetBuiltinForName(&options->source, options->type == FF_LOGO_TYPE_SMALL ? FF_LOGO_SIZE_SMALL : FF_LOGO_SIZE_UNKNOWN);
+        if (builtin != nullptr) {
+            bool isSmall = options->type == FF_LOGO_TYPE_SMALL || (builtin->type & FF_LOGO_LINE_TYPE_SMALL_BIT) != 0;
+            if (logoPrintFatfetchImage(options->type, isSmall)) {
+                return;
+            }
+        }
+    }
+#endif
 
     // If the source and source type is set to something else than auto, always print with the set type.
     if (options->source.length > 0 && options->type != FF_LOGO_TYPE_AUTO) {

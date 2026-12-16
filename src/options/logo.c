@@ -48,6 +48,7 @@ static void logoParseImageFlag(FFOptionsLogo* options, const char* key, const ch
 #if FF_HAVE_IMAGE_LOGO
     ffOptionParseString(key, value, &options->source);
     options->type = type;
+    options->sourceExplicit = true;
 #else
     FF_UNUSED(options, key, value, type);
     fputs("Error: Fastfetch was built without image logo support\n", stderr);
@@ -83,6 +84,9 @@ void ffOptionsInitLogo(FFOptionsLogo* options) {
     options->paddingRight = 4;
     options->printRemaining = true;
     options->preserveAspectRatio = false;
+    options->sourceExplicit = false;
+    options->paddingTopExplicit = false;
+    options->expectedLines = 0;
     options->cache = FF_LOGO_CACHE_ON;
     options->position = FF_LOGO_POSITION_LEFT;
     options->animationFrame = FF_LOGO_ANIMATION_FRAME_FIRST;
@@ -116,10 +120,12 @@ bool ffOptionsParseLogoCommandLine(FFOptionsLogo* options, const char* key, cons
             // this is usually wanted when disabling logo
             if (ffStrEqualsIgnCase(value, "none")) {
                 options->type = FF_LOGO_TYPE_NONE;
+                options->sourceExplicit = true;
             } else if (ffStrEqualsIgnCase(value, "small")) {
                 options->type = FF_LOGO_TYPE_SMALL;
             } else {
                 ffOptionParseString(key, value, &options->source);
+                options->sourceExplicit = true;
             }
         } else if (ffStrEqualsIgnCase(subKey, "type")) {
             options->type = (FFLogoType) ffOptionParseEnum(key, value, (FFKeyValuePair[]) {
@@ -148,6 +154,17 @@ bool ffOptionsParseLogoCommandLine(FFOptionsLogo* options, const char* key, cons
                 exit(477);
             }
 #endif
+            if (options->type == FF_LOGO_TYPE_BUILTIN ||
+                options->type == FF_LOGO_TYPE_FILE ||
+                options->type == FF_LOGO_TYPE_FILE_RAW ||
+                options->type == FF_LOGO_TYPE_DATA ||
+                options->type == FF_LOGO_TYPE_DATA_RAW ||
+                options->type == FF_LOGO_TYPE_COMMAND_RAW ||
+                options->type == FF_LOGO_TYPE_IMAGE_RAW ||
+                options->type == FF_LOGO_TYPE_SPIN ||
+                options->type == FF_LOGO_TYPE_NONE) {
+                options->sourceExplicit = true;
+            }
         } else if (ffStrStartsWithIgnCase(subKey, "color-") && subKey[6] != '\0' && subKey[7] == '\0') // matches "--logo-color-*"
         {
             // Map the number to an array index, so that '1' -> 0, '2' -> 1, etc.
@@ -173,6 +190,7 @@ bool ffOptionsParseLogoCommandLine(FFOptionsLogo* options, const char* key, cons
             options->paddingRight = padding;
         } else if (ffStrEqualsIgnCase(subKey, "padding-top")) {
             options->paddingTop = ffOptionParseUInt32(key, value);
+            options->paddingTopExplicit = true;
         } else if (ffStrEqualsIgnCase(subKey, "padding-bottom")) {
             options->paddingBottom = ffOptionParseUInt32(key, value);
         } else if (ffStrEqualsIgnCase(subKey, "padding-left")) {
@@ -220,9 +238,11 @@ bool ffOptionsParseLogoCommandLine(FFOptionsLogo* options, const char* key, cons
         if (subKey[0] == '\0') {
             ffOptionParseString(key, value, &options->source);
             options->type = FF_LOGO_TYPE_FILE;
+            options->sourceExplicit = true;
         } else if (ffStrEqualsIgnCase(subKey, "raw")) {
             ffOptionParseString(key, value, &options->source);
             options->type = FF_LOGO_TYPE_FILE_RAW;
+            options->sourceExplicit = true;
         } else {
             return false;
         }
@@ -230,9 +250,11 @@ bool ffOptionsParseLogoCommandLine(FFOptionsLogo* options, const char* key, cons
         if (subKey[0] == '\0') {
             ffOptionParseString(key, value, &options->source);
             options->type = FF_LOGO_TYPE_DATA;
+            options->sourceExplicit = true;
         } else if (ffStrEqualsIgnCase(subKey, "raw")) {
             ffOptionParseString(key, value, &options->source);
             options->type = FF_LOGO_TYPE_DATA_RAW;
+            options->sourceExplicit = true;
         } else {
             return false;
         }
@@ -249,11 +271,13 @@ bool ffOptionsParseLogoCommandLine(FFOptionsLogo* options, const char* key, cons
     } else if (ffStrEqualsIgnCase(key, "--raw")) {
         ffOptionParseString(key, value, &options->source);
         options->type = FF_LOGO_TYPE_IMAGE_RAW;
+        options->sourceExplicit = true;
     } else if ((subKey = ffOptionTestPrefix(key, "chafa"))) {
 #if FF_HAVE_CHAFA
         if (subKey[0] == '\0') {
             ffOptionParseString(key, value, &options->source);
             options->type = FF_LOGO_TYPE_IMAGE_CHAFA;
+            options->sourceExplicit = true;
         } else if (ffStrEqualsIgnCase(subKey, "fg-only")) {
             options->chafaFgOnly = ffOptionParseBoolean(value);
         } else if (ffStrEqualsIgnCase(subKey, "symbols")) {

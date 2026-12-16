@@ -65,6 +65,9 @@ typedef struct FFOptionsLogo {
     uint32_t paddingBottom;
     bool printRemaining;
     bool preserveAspectRatio;
+    bool sourceExplicit;
+    bool paddingTopExplicit;
+    uint32_t expectedLines;
     FFLogoCacheStrategy cache;
     // 0 = animate, N > 0 = the N-th frame (1-based), N < 0 = the |N|-th frame from the end.
     // Kept as given by the user: the cache entry name is built from it before the frame count

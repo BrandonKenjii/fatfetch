@@ -21,6 +21,6 @@ case "${kernel_name}" in
         ;;
 esac
 
-cmake --build . --target fastfetch "${cmake_build_args}"
+cmake --build . --target fatfetch "${cmake_build_args}"
 
-./fastfetch "$@"
+./fatfetch "$@"

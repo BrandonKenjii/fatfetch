@@ -1865,3 +1865,136 @@ bool ffLogoPrintImageIfExists(FFLogoType type, bool printError) {
     return printImageIfExistsSlowPath(type, printError);
 #endif
 }
+
+bool ffLogoPrintImageFallback(uint32_t defaultHeight) {
+#if defined(FF_HAVE_IMAGEMAGICK7) || defined(FF_HAVE_IMAGEMAGICK6) || defined(_WIN32) || defined(__APPLE__) || defined(__ANDROID__)
+    const FFOptionsLogo* options = &instance.config.logo;
+    if (!ffPathExists(options->source.chars, FF_PATHTYPE_FILE)) {
+        return false;
+    }
+
+    FFLogoRequestData requestData = {
+        .type = FF_LOGO_TYPE_IMAGE_CHAFA,
+        .characterPixelWidth = 1.0,
+        .characterPixelHeight = 2.0,
+    };
+
+    uint32_t targetRows = options->height ? options->height : defaultHeight;
+    if (options->width > 0 && options->height > 0) {
+        requestData.logoPixelWidth = options->width;
+        requestData.logoPixelHeight = options->height * 2;
+    } else if (options->width > 0) {
+        requestData.logoPixelWidth = options->width;
+        requestData.logoPixelHeight = 0;
+    } else {
+        requestData.logoPixelWidth = 0;
+        requestData.logoPixelHeight = targetRows * 2;
+    }
+
+    FFImageBuffer buffer = {};
+    const char* error = nullptr;
+    if (!ffImageCreate(&requestData, &buffer, &error)) {
+        return false;
+    }
+
+    if (buffer.width == 0 || buffer.height == 0) {
+        ffImageDestroy(&buffer);
+        return false;
+    }
+
+    FF_STRBUF_AUTO_DESTROY out = ffStrbufCreateA(buffer.width * (buffer.height / 2 + 1) * (instance.config.display.pipe ? 2u : 40u));
+
+    if (instance.config.display.pipe) {
+        static const char ramp[] = ".,:;+=xX$#@";
+        const size_t rampMax = sizeof(ramp) - 2;
+
+        for (uint32_t y = 0; y < buffer.height; y += 2) {
+            for (uint32_t x = 0; x < buffer.width; ++x) {
+                const uint8_t* pTop = buffer.data + ((size_t) y * buffer.width + x) * 4;
+                const uint8_t* pBot = (y + 1 < buffer.height)
+                    ? buffer.data + ((size_t) (y + 1) * buffer.width + x) * 4
+                    : pTop;
+
+                bool topVis = pTop[3] >= 128;
+                bool botVis = pBot[3] >= 128;
+                if (!topVis && !botVis) {
+                    ffStrbufAppendC(&out, ' ');
+                    continue;
+                }
+
+                uint32_t r, g, b;
+                if (topVis && botVis) {
+                    r = (uint32_t) (pTop[0] + pBot[0]) / 2;
+                    g = (uint32_t) (pTop[1] + pBot[1]) / 2;
+                    b = (uint32_t) (pTop[2] + pBot[2]) / 2;
+                } else if (topVis) {
+                    r = pTop[0];
+                    g = pTop[1];
+                    b = pTop[2];
+                } else {
+                    r = pBot[0];
+                    g = pBot[1];
+                    b = pBot[2];
+                }
+
+                uint32_t lum = (r * 299u + g * 587u + b * 114u) / 1000u;
+                size_t idx = (lum * rampMax) / 255u;
+                ffStrbufAppendC(&out, ramp[idx]);
+            }
+            if (y + 2 < buffer.height) {
+                ffStrbufAppendC(&out, '\n');
+            }
+        }
+    } else {
+        for (uint32_t y = 0; y < buffer.height; y += 2) {
+            bool styled = false;
+            for (uint32_t x = 0; x < buffer.width; ++x) {
+                const uint8_t* pTop = buffer.data + ((size_t) y * buffer.width + x) * 4;
+                const uint8_t* pBot = (y + 1 < buffer.height)
+                    ? buffer.data + ((size_t) (y + 1) * buffer.width + x) * 4
+                    : nullptr;
+
+                bool topVis = pTop[3] >= 128;
+                bool botVis = pBot != nullptr && pBot[3] >= 128;
+
+                if (!topVis && !botVis) {
+                    if (styled) {
+                        ffStrbufAppendS(&out, "\e[0m");
+                        styled = false;
+                    }
+                    ffStrbufAppendC(&out, ' ');
+                } else if (topVis && botVis) {
+                    ffStrbufAppendF(&out, "\e[0;38;2;%u;%u;%u;48;2;%u;%u;%um\xe2\x96\x80",
+                        pTop[0], pTop[1], pTop[2], pBot[0], pBot[1], pBot[2]);
+                    styled = true;
+                } else if (topVis) {
+                    ffStrbufAppendF(&out, "\e[0;38;2;%u;%u;%um\xe2\x96\x80",
+                        pTop[0], pTop[1], pTop[2]);
+                    styled = true;
+                } else {
+                    ffStrbufAppendF(&out, "\e[0;38;2;%u;%u;%um\xe2\x96\x84",
+                        pBot[0], pBot[1], pBot[2]);
+                    styled = true;
+                }
+            }
+            if (styled) {
+                ffStrbufAppendS(&out, "\e[0m");
+            }
+            if (y + 2 < buffer.height) {
+                ffStrbufAppendC(&out, '\n');
+            }
+        }
+    }
+
+    ffImageDestroy(&buffer);
+
+    FFLogoType origType = instance.config.logo.type;
+    instance.config.logo.type = FF_LOGO_TYPE_IMAGE_CHAFA;
+    ffLogoPrintChars(out.chars, false);
+    instance.config.logo.type = origType;
+    return true;
+#else
+    FF_UNUSED(defaultHeight);
+    return false;
+#endif
+}

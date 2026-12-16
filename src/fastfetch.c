@@ -102,9 +102,9 @@ static void printCommandFormatHelp(const char* command) {
 static void printFullHelp() {
     fputs("Fastfetch is a neofetch-like tool for fetching system information and displaying them in a pretty way\n\n", stdout);
     if (!instance.config.display.pipe) {
-        fputs("\e[1;4mUsage:\e[m \e[1mfastfetch\e[m \e[3m<?options>\e[m\n\n", stdout);
+        fputs("\e[1;4mUsage:\e[m \e[1mfatfetch\e[m \e[3m<?options>\e[m\n\n", stdout);
     } else {
-        fputs("Usage: fastfetch <?options>\n\n", stdout);
+        fputs("Usage: fatfetch <?options>\n\n", stdout);
     }
 
     yyjson_doc* doc = yyjson_read(FASTFETCH_DATATEXT_JSON_HELP, strlen(FASTFETCH_DATATEXT_JSON_HELP), YYJSON_READ_NOFLAG);
@@ -524,30 +524,36 @@ static void optionParseConfigFile(FFdata* data, const char* key, const char* val
     // Try to load as a relative path with the config directory
 
     FF_LIST_FOR_EACH (FFstrbuf, path, instance.state.platform.configDirs) {
-        ffStrbufSet(&absolutePath, path);
-        ffStrbufAppendS(&absolutePath, "fastfetch/");
-        ffStrbufAppendS(&absolutePath, value);
-        if (needExtension) {
-            ffStrbufAppendS(&absolutePath, ".jsonc");
-        }
+        const char* const appDirs[] = { "fatfetch/", "fastfetch/" };
+        for (size_t i = 0; i < ARRAY_SIZE(appDirs); ++i) {
+            ffStrbufSet(&absolutePath, path);
+            ffStrbufAppendS(&absolutePath, appDirs[i]);
+            ffStrbufAppendS(&absolutePath, value);
+            if (needExtension) {
+                ffStrbufAppendS(&absolutePath, ".jsonc");
+            }
 
-        if (parseJsoncFile(data, absolutePath.chars, flag)) {
-            return;
+            if (parseJsoncFile(data, absolutePath.chars, flag)) {
+                return;
+            }
         }
     }
 
     // Try to load as a preset
 
     FF_LIST_FOR_EACH (FFstrbuf, path, instance.state.platform.dataDirs) {
-        ffStrbufSet(&absolutePath, path);
-        ffStrbufAppendS(&absolutePath, "fastfetch/presets/");
-        ffStrbufAppendS(&absolutePath, value);
-        if (needExtension) {
-            ffStrbufAppendS(&absolutePath, ".jsonc");
-        }
+        const char* const presetDirs[] = { "fatfetch/presets/", "fastfetch/presets/" };
+        for (size_t i = 0; i < ARRAY_SIZE(presetDirs); ++i) {
+            ffStrbufSet(&absolutePath, path);
+            ffStrbufAppendS(&absolutePath, presetDirs[i]);
+            ffStrbufAppendS(&absolutePath, value);
+            if (needExtension) {
+                ffStrbufAppendS(&absolutePath, ".jsonc");
+            }
 
-        if (parseJsoncFile(data, absolutePath.chars, flag)) {
-            return;
+            if (parseJsoncFile(data, absolutePath.chars, flag)) {
+                return;
+            }
         }
     }
 
@@ -735,21 +741,28 @@ static void parseOption(FFdata* data, const char* key, const char* value) {
 
 static void parseConfigFiles(FFdata* data) {
     if (__builtin_expect(data->genConfigPath.length == 0, true)) {
+        const char* const configNames[] = {
+            "fatfetch/config.jsonc",
+            "fatfetch/config.json5",
+            "fastfetch/config.jsonc",
+            "fastfetch/config.json5",
+        };
+        const yyjson_read_flag configFlags[] = {
+            YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS,
+            YYJSON_READ_JSON5,
+            YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS,
+            YYJSON_READ_JSON5,
+        };
         FF_LIST_FOR_EACH (FFstrbuf, dir, instance.state.platform.configDirs) {
             uint32_t dirLength = dir->length;
 
-            ffStrbufAppendS(dir, "fastfetch/config.jsonc");
-            bool success = parseJsoncFile(data, dir->chars, YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS);
-            ffStrbufSubstrBefore(dir, dirLength);
-            if (success) {
-                return;
-            }
-
-            ffStrbufAppendS(dir, "fastfetch/config.json5");
-            success = parseJsoncFile(data, dir->chars, YYJSON_READ_JSON5);
-            ffStrbufSubstrBefore(dir, dirLength);
-            if (success) {
-                return;
+            for (size_t i = 0; i < ARRAY_SIZE(configNames); ++i) {
+                ffStrbufAppendS(dir, configNames[i]);
+                bool success = parseJsoncFile(data, dir->chars, configFlags[i]);
+                ffStrbufSubstrBefore(dir, dirLength);
+                if (success) {
+                    return;
+                }
             }
         }
     }
@@ -785,6 +798,56 @@ static void parseArguments(FFdata* data, int argc, char** argv, void (*parser)(F
     }
 }
 
+static uint32_t estimateModuleLines(const FFdata* data, bool useJsonConfig) {
+    uint32_t lines = 0;
+    if (useJsonConfig) {
+        yyjson_val* modules = yyjson_obj_get(yyjson_doc_get_root(data->configDoc), "modules");
+        if (!yyjson_is_arr(modules)) {
+            return 0;
+        }
+        yyjson_val* module;
+        size_t idx, max;
+        yyjson_arr_foreach (modules, idx, max, module) {
+            const char* type = nullptr;
+            bool isObj = false;
+            if (yyjson_is_str(module)) {
+                type = unsafe_yyjson_get_str(module);
+            } else if (yyjson_is_obj(module)) {
+                type = yyjson_get_str(yyjson_obj_get(module, "type"));
+                isObj = true;
+            }
+            if (!type || ffStrbufSeparatedContainIgnCaseS(&data->structureDisabled, type, ':')) {
+                continue;
+            }
+            ++lines;
+            if (ffStrEqualsIgnCase(type, "colors")) {
+                yyjson_val* symbol = isObj ? yyjson_obj_get(module, "symbol") : nullptr;
+                const char* symbolStr = symbol ? yyjson_get_str(symbol) : nullptr;
+                if (!symbolStr || ffStrEqualsIgnCase(symbolStr, "block")) {
+                    ++lines;
+                }
+            }
+        }
+        return lines;
+    }
+
+    uint32_t start = 0;
+    while (start < data->structure.length) {
+        uint32_t end = ffStrbufNextIndexC(&data->structure, start, ':');
+        if (end > start) {
+            FF_STRBUF_AUTO_DESTROY mod = ffStrbufCreateNS(end - start, data->structure.chars + start);
+            if (!ffStrbufSeparatedContainIgnCaseS(&data->structureDisabled, mod.chars, ':')) {
+                ++lines;
+            }
+        }
+        if (end >= data->structure.length) {
+            break;
+        }
+        start = end + 1;
+    }
+    return lines;
+}
+
 static void run(FFdata* data) {
     const bool useJsonConfig = data->structure.length == 0 && data->configDoc;
 
@@ -801,6 +864,7 @@ static void run(FFdata* data) {
     ffStart();
 
     if (!data->resultDoc) {
+        instance.config.logo.expectedLines = estimateModuleLines(data, useJsonConfig);
         ffLogoPrint();
     }
 

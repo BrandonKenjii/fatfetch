@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21.0) # C_STANDARD C17 and C23
 
-project(fastfetch
+project(fatfetch
     VERSION 2.72.0
     LANGUAGES C
     DESCRIPTION "Fast neofetch-like system information tool"
@@ -451,6 +451,21 @@ endif()
 
 fastfetch_encode_c_string("${DATATEXT_JSON_HELP}" DATATEXT_JSON_HELP)
 
+set(FATFETCH_LOGO_IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/IMG_7465-Photoroom.png")
+set(FATFETCH_LOGO_DATA_C "${PROJECT_BINARY_DIR}/fatfetch_logo_data.c")
+add_custom_command(
+    OUTPUT "${FATFETCH_LOGO_DATA_C}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DINPUT_FILE=${FATFETCH_LOGO_IMAGE}"
+        "-DOUTPUT_FILE=${FATFETCH_LOGO_DATA_C}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen-fatfetch-logo.cmake"
+    DEPENDS
+        "${FATFETCH_LOGO_IMAGE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen-fatfetch-logo.cmake"
+    COMMENT "Embedding default fatfetch logo image"
+    VERBATIM
+)
+
 configure_file(src/fastfetch_config.h.in fastfetch_config.h @ONLY)
 configure_file(src/fastfetch_datatext.h.in fastfetch_datatext.h @ONLY)
 if(APPLE)
@@ -564,6 +579,7 @@ set(LIBFASTFETCH_SRC
     src/detection/zpool/zpool.c
     src/logo/builtin.c
     src/logo/logo.c
+    "${FATFETCH_LOGO_DATA_C}"
     src/logo/spin/render.c
     src/logo/spin/spin.c
     src/modules/modules.c
@@ -2301,20 +2317,20 @@ endif()
 # Executable targets #
 ######################
 
-add_executable(fastfetch
+add_executable(fatfetch
     src/fastfetch.c
 )
-target_compile_definitions(fastfetch
-    PRIVATE FASTFETCH_TARGET_BINARY_NAME=fastfetch
+target_compile_definitions(fatfetch
+    PRIVATE FASTFETCH_TARGET_BINARY_NAME=fatfetch
 )
-target_link_libraries(fastfetch
+target_link_libraries(fatfetch
     PRIVATE libfastfetch
 )
 
-# Prevent fastfetch from linking to libstdc++
+# Prevent fatfetch from linking to libstdc++
 set(CMAKE_CXX_IMPLICIT_LINK_LIBRARIES "")
 set(CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES "")
-set_target_properties(fastfetch PROPERTIES LINKER_LANGUAGE C)
+set_target_properties(fatfetch PROPERTIES LINKER_LANGUAGE C)
 
 if(WIN32)
     # version.rc embeds manifest.xml (RT_MANIFEST) and logo.ico (ICON) as *resource
@@ -2329,27 +2345,27 @@ if(WIN32)
     set_property(SOURCE src/3rdparty/pawnio/pawnio.rc APPEND PROPERTY OBJECT_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/3rdparty/pawnio/IntelMSR.bin"
     )
-    target_sources(fastfetch
+    target_sources(fatfetch
         PRIVATE src/common/windows/version.rc
         PRIVATE src/3rdparty/pawnio/pawnio.rc
     )
 elseif(APPLE)
-    target_link_options(fastfetch
+    target_link_options(fatfetch
         PRIVATE LINKER:-sectcreate,__TEXT,__info_plist,Info.plist
     )
     # `LINKER:` options are handed to ld verbatim and are not registered as build
     # dependencies, so without this ninja never relinks when Info.plist changes.
-    set_property(TARGET fastfetch APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")
+    set_property(TARGET fatfetch APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/Info.plist")
     # ld derives the ad-hoc code-signing identifier from the output file name and
     # ignores the embedded CFBundleIdentifier, so set it explicitly.
-    add_custom_command(TARGET fastfetch POST_BUILD
-        COMMAND codesign --force --sign - --identifier "${FASTFETCH_BUNDLE_ID}" "$<TARGET_FILE:fastfetch>"
+    add_custom_command(TARGET fatfetch POST_BUILD
+        COMMAND codesign --force --sign - --identifier "${FASTFETCH_BUNDLE_ID}" "$<TARGET_FILE:fatfetch>"
         VERBATIM
     )
 endif()
 
 if(BINARY_LINK_TYPE STREQUAL "static")
-    target_link_options(fastfetch PRIVATE "-static")
+    target_link_options(fatfetch PRIVATE "-static")
 endif()
 
 # Apply all above parameters to flashfetch if it is built
@@ -2594,7 +2610,7 @@ endif()
 include(GNUInstallDirs)
 
 install(
-    TARGETS fastfetch
+    TARGETS fatfetch
     DESTINATION "${CMAKE_INSTALL_BINDIR}"
 )
 
@@ -2606,19 +2622,19 @@ if (TARGET flashfetch)
 endif()
 
 install(
-    FILES "${CMAKE_SOURCE_DIR}/completions/${CMAKE_PROJECT_NAME}.bash"
+    FILES "${CMAKE_SOURCE_DIR}/completions/fastfetch.bash"
     DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/bash-completion/completions"
     RENAME "${CMAKE_PROJECT_NAME}"
 )
 
 install(
-    FILES "${CMAKE_SOURCE_DIR}/completions/${CMAKE_PROJECT_NAME}.zsh"
+    FILES "${CMAKE_SOURCE_DIR}/completions/fastfetch.zsh"
     DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/zsh/site-functions"
     RENAME "_${CMAKE_PROJECT_NAME}"
 )
 
 install(
-    FILES "${CMAKE_SOURCE_DIR}/completions/${CMAKE_PROJECT_NAME}.fish"
+    FILES "${CMAKE_SOURCE_DIR}/completions/fastfetch.fish"
     DESTINATION "${CMAKE_INSTALL_DATAROOTDIR}/fish/vendor_completions.d"
     RENAME "${CMAKE_PROJECT_NAME}.fish"
 )
@@ -2638,6 +2654,7 @@ endif()
 install(
     FILES "${PROJECT_BINARY_DIR}/fastfetch.1"
     DESTINATION "${CMAKE_INSTALL_MANDIR}/man1"
+    RENAME "${CMAKE_PROJECT_NAME}.1"
 )
 
 ##################

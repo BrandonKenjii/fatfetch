@@ -45,7 +45,13 @@ void ffLogoApplyColors(const FFlogo* logo, bool replacement);
 extern const FFlogo* ffLogoBuiltins[];
 extern const FFlogo ffLogoUnknown;
 
+// fatfetch embedded default logo (generated from repo image at build time)
+extern const char* const ffFatfetchLogoHash;
+extern const uint8_t ffFatfetchLogoData[];
+extern const size_t ffFatfetchLogoSize;
+
 #if FF_HAVE_IMAGE_LOGO
 // image/image.c
 bool ffLogoPrintImageIfExists(FFLogoType type, bool printError);
+bool ffLogoPrintImageFallback(uint32_t defaultHeight);
 #endif
