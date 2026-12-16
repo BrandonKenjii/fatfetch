@@ -1,13 +1,13 @@
 # Fatfetch
 
-A fork of [Fastfetch](https://github.com/fastfetch-cli/fastfetch) that displays [`IMG_7465-Photoroom.png`](IMG_7465-Photoroom.png) instead of the OS logo when you run `fatfetch` — keeping everything else the same.
+A fork of [Fastfetch](https://github.com/fastfetch-cli/fastfetch) that displays [`chunky.png`](chunky.png) instead of the OS logo when you run `fatfetch` — keeping everything else the same.
 
-<img src="IMG_7465-Photoroom.png" alt="Fatfetch default logo" width="220" />
+![Fatfetch screenshot](screenshots/fatfetch.jpg)
 
 ## What's different from Fastfetch
 
 - **Binary name:** Builds and installs as `fatfetch` (leaving any system `fastfetch` installation untouched).
-- **Embedded image logo:** `IMG_7465-Photoroom.png` is compiled directly into the `fatfetch` binary at build time, so `fatfetch` works from any directory without needing the repository on disk.
+- **Embedded image logo:** `chunky.png` is compiled directly into the `fatfetch` binary at build time, so `fatfetch` works from any directory without needing the repository on disk.
 - **Native image rendering with fallbacks:**
   - Uses Kitty graphics protocol (Kitty, Ghostty, WezTerm, Konsole, Wayst, Warp), iTerm2 inline images, or Chafa where supported, with fastfetch's built-in image cache.
   - Falls back to truecolor Unicode half-blocks (`▀`/`▄`) on terminals without graphics protocol / Chafa support, and plain ASCII art in `--pipe` mode.

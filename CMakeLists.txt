@@ -451,7 +451,7 @@ endif()
 
 fastfetch_encode_c_string("${DATATEXT_JSON_HELP}" DATATEXT_JSON_HELP)
 
-set(FATFETCH_LOGO_IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/IMG_7465-Photoroom.png")
+set(FATFETCH_LOGO_IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/chunky.png")
 set(FATFETCH_LOGO_DATA_C "${PROJECT_BINARY_DIR}/fatfetch_logo_data.c")
 add_custom_command(
     OUTPUT "${FATFETCH_LOGO_DATA_C}"
