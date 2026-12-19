@@ -613,14 +613,14 @@ static bool writeFatfetchLogoExact(const char* path) {
 static bool ensureFatfetchLogoFile(FFstrbuf* outPath) {
     if (instance.state.platform.cacheDir.length > 0) {
         ffStrbufSet(outPath, &instance.state.platform.cacheDir);
-        ffStrbufAppendF(outPath, "fatfetch/logo-%s.png", ffFatfetchLogoHash);
+        ffStrbufAppendF(outPath, "fatfetch/logo-%s.gif", ffFatfetchLogoHash);
         if (writeFatfetchLogoExact(outPath->chars)) {
             return true;
         }
     }
 
     #ifndef _WIN32
-    ffStrbufSetF(outPath, "/tmp/fatfetch-logo-%s.png", ffFatfetchLogoHash);
+    ffStrbufSetF(outPath, "/tmp/fatfetch-logo-%s.gif", ffFatfetchLogoHash);
     if (writeFatfetchLogoExact(outPath->chars)) {
         return true;
     }
@@ -668,21 +668,29 @@ static bool logoPrintFatfetchImage(FFLogoType requestedType, bool isSmall) {
 
     bool printed = false;
     if (logoIsExplicitImageType(requestedType)) {
+        // kitty-direct declares the file as PNG (f=100), which a GIF is not
+        if (requestedType == FF_LOGO_TYPE_IMAGE_KITTY_DIRECT) {
+            requestedType = FF_LOGO_TYPE_IMAGE_KITTY;
+        }
         if (autoSized && (requestedType == FF_LOGO_TYPE_IMAGE_ITERM ||
-                          requestedType == FF_LOGO_TYPE_IMAGE_KITTY_DIRECT ||
                           requestedType == FF_LOGO_TYPE_IMAGE_KITTY_ICAT)) {
-            options->width = (uint32_t) ((double) defaultHeight * 2.0 * 511.0 / 834.0 + 0.5);
+            options->width = (uint32_t) ((double) defaultHeight * 2.0 * 350.0 / 800.0 + 0.5);
             options->preserveAspectRatio = true;
+        }
+        if (requestedType == FF_LOGO_TYPE_IMAGE_KITTY) {
+            options->animationFrame = FF_LOGO_ANIMATION_FRAME_ANIMATE;
         }
         printed = logoPrintImageIfExists(requestedType, instance.config.display.showErrors);
     } else {
     #if !FF_MODULE_DISABLE_TERMINAL
         const FFTerminalResult* terminal = ffDetectTerminal();
 
-        bool supportsIterm2 = ffStrbufEqualS(&terminal->prettyName, "iTerm");
+        // Both play animated GIFs sent through the iTerm2 inline image protocol
+        bool supportsIterm2 = ffStrbufEqualS(&terminal->prettyName, "iTerm") ||
+                              ffStrbufEqualS(&terminal->prettyName, "WezTerm");
         if (supportsIterm2) {
             if (autoSized) {
-                options->width = (uint32_t) ((double) defaultHeight * 2.0 * 511.0 / 834.0 + 0.5);
+                options->width = (uint32_t) ((double) defaultHeight * 2.0 * 350.0 / 800.0 + 0.5);
                 options->preserveAspectRatio = true;
             }
             printed = logoPrintImageIfExists(FF_LOGO_TYPE_IMAGE_ITERM, false);
@@ -711,6 +719,10 @@ static bool logoPrintFatfetchImage(FFLogoType requestedType, bool isSmall) {
                 (term && ffStrEqualsIgnCase(term, "xterm-kitty")) ||
                 false);
 
+            if (supportsKitty) {
+                // chunky.gif is animated; fastfetch only plays animations over kitty graphics when asked to
+                options->animationFrame = FF_LOGO_ANIMATION_FRAME_ANIMATE;
+            }
             printed = logoPrintImageIfExists(supportsKitty ? FF_LOGO_TYPE_IMAGE_KITTY : FF_LOGO_TYPE_IMAGE_CHAFA, false);
         }
     #else
